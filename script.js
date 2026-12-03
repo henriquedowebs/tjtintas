@@ -1,28 +1,51 @@
 /* TJ Tintas — interações nativas, sem bibliotecas. */
 'use strict';
 
+// No celular, as marcas avançam em pares; no desktop, a faixa permanece estática.
+(() => {
+  const section = document.querySelector('.marcas');
+  const track = section?.querySelector('.marcas-parceiras');
+  if (!track) return;
+  const brands = [...track.querySelectorAll('.marca')];
+  const mobile = matchMedia('(max-width: 800px)');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let paused = reduced.matches, inView = false, hovered = false, focused = false, timer;
+  function schedule() {
+    clearInterval(timer);
+    track.tabIndex = mobile.matches ? 0 : -1;
+    if (!mobile.matches) track.scrollLeft = 0;
+    if (!mobile.matches || paused || !inView || hovered || focused || document.hidden) return;
+    timer = setInterval(() => {
+      const stride = brands[2] ? brands[2].offsetLeft - brands[0].offsetLeft : track.clientWidth;
+      const current = Math.round(track.scrollLeft / stride);
+      const next = (current + 1) % Math.ceil(brands.length / 2);
+      track.scrollTo({ left: next * stride, behavior: reduced.matches ? 'instant' : 'smooth' });
+    }, 3500);
+  }
+  section.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') { hovered = true; schedule(); } });
+  section.addEventListener('pointerleave', () => { hovered = false; schedule(); });
+  section.addEventListener('focusin', () => { focused = true; schedule(); });
+  section.addEventListener('focusout', event => { focused = section.contains(event.relatedTarget); schedule(); });
+  track.addEventListener('pointerdown', () => { clearInterval(timer); });
+  track.addEventListener('pointerup', schedule);
+  track.addEventListener('pointercancel', schedule);
+  mobile.addEventListener('change', schedule);
+  reduced.addEventListener('change', () => { paused = reduced.matches; schedule(); });
+  document.addEventListener('visibilitychange', schedule);
+  new IntersectionObserver(entries => { inView = entries[0].isIntersecting; schedule(); }, { threshold: .2 }).observe(track);
+  schedule();
+})();
+
 function initPhotoCarousel(carousel, { selector, automatic = false, delay = 4500 }) {
   const photos = [...carousel.querySelectorAll(selector)];
   if (photos.length < 2) return;
-  const count = carousel.querySelector('.product-photo-count, .store-photo-count');
-  const dots = [...carousel.querySelectorAll('[data-store-slide]')];
-  const controls = carousel.querySelector('.product-carousel-controls, .store-gallery-controls');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let current = 0, paused = reduced.matches, hovered = false, focused = false;
   let inView = false, timer;
 
-  const pause = automatic ? document.createElement('button') : null;
-  if (pause) {
-    pause.type = 'button';
-    pause.className = 'carousel-pause';
-    controls.append(pause);
-    pause.addEventListener('click', () => { paused = !paused; schedule(); });
-  }
   function show(next) {
     current = (next + photos.length) % photos.length;
     photos.forEach((photo, i) => { photo.hidden = i !== current; });
-    dots.forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === current)));
-    count.textContent = `${current + 1} / ${photos.length}`;
     const nextPhoto = photos[(current + 1) % photos.length];
     const image = nextPhoto.matches('img') ? nextPhoto : nextPhoto.querySelector('img');
     if (image) image.loading = 'eager';
@@ -31,20 +54,7 @@ function initPhotoCarousel(carousel, { selector, automatic = false, delay = 4500
     clearInterval(timer);
     const playing = automatic && !paused && !hovered && !focused && inView && !document.hidden;
     if (playing) timer = setInterval(() => show(current + 1), delay);
-    count.setAttribute('aria-live', playing ? 'off' : 'polite');
-    if (pause) {
-      pause.textContent = paused ? '▶' : 'Ⅱ';
-      pause.setAttribute('aria-label', paused ? 'Retomar troca automática de fotos' : 'Pausar troca automática de fotos');
-      pause.setAttribute('aria-pressed', String(paused));
-    }
   }
-  carousel.querySelectorAll('[data-product-step], [data-photo-step]').forEach(button => {
-    button.addEventListener('click', () => {
-      show(current + Number(button.dataset.productStep ?? button.dataset.photoStep));
-      schedule();
-    });
-  });
-  dots.forEach((dot, i) => dot.addEventListener('click', () => { show(i); schedule(); }));
   carousel.addEventListener('pointerenter', event => {
     if (event.pointerType === 'mouse') { hovered = true; schedule(); }
   });
@@ -77,32 +87,24 @@ document.querySelectorAll('.product-carousel').forEach(carousel => {
   initPhotoCarousel(carousel, { selector: '.product-slide', automatic: true });
 });
 document.querySelectorAll('.store-gallery').forEach(carousel => {
-  initPhotoCarousel(carousel, { selector: '.store-slide' });
+  initPhotoCarousel(carousel, { selector: '.store-slide', automatic: true, delay: 5500 });
 });
 
-// Hero: primeira foto fixa no HTML, troca suave e pausa acessível.
+// Hero: primeira foto fixa no HTML e troca suave sem controles visuais.
 (() => {
   const hero = document.getElementById('hero');
   const slides = [...hero.querySelectorAll('.hero-slide')];
-  const dots = [...hero.querySelectorAll('[data-hero-slide]')];
-  const pause = hero.querySelector('.hero-pause');
-  if (slides.length < 2 || !pause) return;
+  if (slides.length < 2) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let index = 0, paused = reduced.matches, timer;
   function show(next) {
     index = (next + slides.length) % slides.length;
     slides.forEach((slide, i) => slide.classList.toggle('is-active', i === index));
-    dots.forEach((dot, i) => dot.setAttribute('aria-pressed', String(i === index)));
   }
   function schedule() {
     clearInterval(timer);
     if (!paused && !document.hidden) timer = setInterval(() => show(index + 1), 6000);
-    pause.textContent = paused ? '▶' : 'Ⅱ';
-    pause.setAttribute('aria-pressed', String(paused));
-    pause.setAttribute('aria-label', paused ? 'Retomar troca automática' : 'Pausar troca automática');
   }
-  dots.forEach((dot, i) => dot.addEventListener('click', () => { show(i); schedule(); }));
-  pause.addEventListener('click', () => { paused = !paused; schedule(); });
   document.addEventListener('visibilitychange', schedule);
   reduced.addEventListener('change', () => { paused = reduced.matches; schedule(); });
   schedule();
